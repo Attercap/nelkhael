@@ -1,6 +1,6 @@
 # Nelkhael
 
-Nelkhael is a local-first .NET 10 web app for asking questions about files in `library/Official` and `library/Unofficial`, plus public web pages listed in `library/Unofficial/links.json`. It extracts text from PDFs, TXT, HTML, JSON, and PHP files, creates local embeddings with Ollama, stores the index in SQLite, and returns concise paraphrased answers with source type and file or URL references.
+Nelkhael is a local-first .NET 10 web app for asking questions about files in `library/Official` and `library/Unofficial`, plus public web pages listed in `library/Unofficial/links.json`. It extracts text from PDFs, TXT, HTML, JSON, and PHP files, creates local embeddings with Ollama, stores the index in SQLite, and returns concise paraphrased answers with source references.
 
 In theory, this can work for any RPG ruleset, but it's advised to not combine multiple tabletop rpgs under a single application in this version.
 
@@ -28,6 +28,8 @@ New-Item -ItemType Directory -Force .\library\Official, .\library\Unofficial
 dotnet run --project .\Nelkhael\Nelkhael.csproj
 ```
 Open <http://localhost:5080>, then select **Index library**. Indexing skips files that have not changed and reports how many indexed entries were removed for supported files deleted from either source folder. **Flush Index** clears all indexed passages after confirmation; it does not delete source files. PDF sources cite page numbers; text-file sources cite indexed sections. The SQLite database is created at `Nelkhael\App_Data\nelkhael.db`.
+
+Choose a response style before asking: **The Game Master** (the default) explains as a teacher, while **Nelkhael: The Angel of Learning** speaks as a holy, reverent scholar who favors Heaven but seeks a fair account. Both use source-grounding and citation instructions. **Imp** serves Hell and is a terrified, flattering, unreliable narrator that may misremember rules or guess. Its answers are explicitly labeled unreliable; listed references are search results, not verification of its claims. Style influences the model but does not guarantee particular wording or mistakes.
 
 If indexing reports that Ollama refused the connection, start the Ollama desktop app (or run `ollama serve`) and confirm `http://localhost:11434` is reachable. Install the models before indexing:
 
@@ -73,4 +75,4 @@ Edit `Nelkhael\appsettings.json` or use standard .NET configuration overrides:
 
 The app binds to loopback port 5080. It does not expose a public or LAN endpoint. Source files and prompts are sent only to the configured Ollama endpoint; enabled web pages are fetched from their listed public URLs. Keep the Ollama endpoint local if the library must remain private. The index contains extracted text passages and embeddings in SQLite. Text, HTML, JSON, and PHP files are read as text; scanned PDFs require OCR before indexing.
 
-Nelkhael is designed to explain rules in its own words and cite source files and locations; use the cited files for full context.
+The Game Master and Nelkhael styles explain rules in their own words and cite source files and locations. Use those sources for full context; Imp's answers are intentionally unreliable.

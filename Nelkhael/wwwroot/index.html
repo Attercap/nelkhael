@@ -32,6 +32,9 @@
     label { display: block; margin: 16px 0 8px; font-size: .92rem; font-weight: 650; }
     textarea { display: block; width: 100%; min-height: 104px; resize: vertical; border: 1px solid #36435f; border-radius: 10px; padding: 13px; background: #0b1020; color: #eef2ff; font: inherit; line-height: 1.5; }
     textarea:focus { outline: 2px solid #818cf8; border-color: transparent; }
+    select { max-width: 100%; border: 1px solid #36435f; border-radius: 10px; padding: 10px; background: #0b1020; color: #eef2ff; font: inherit; }
+    select:focus { outline: 2px solid #818cf8; border-color: transparent; }
+    #style-warning { color: #fbbf24; font-size: .9rem; line-height: 1.5; }
     .ask-row { display: flex; justify-content: flex-end; margin-top: 12px; }
     #answer { margin-top: 22px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
     #answer:empty { display: none; }
@@ -46,7 +49,7 @@
     <header>
       <div class="eyebrow">Angel of Learning</div>
       <h1>Nelkhael</h1>
-      <div class="subtitle">A private, local rules companion for In Nomine. Ask a question and get a concise answer grounded in your indexed official and unofficial books, and public web pages.</div>
+      <div class="subtitle">A private, local rules companion for In Nomine. Ask a question about your indexed official and unofficial books, and public web pages.</div>
     </header>
     <section class="panel" aria-label="Rules reference">
       <div class="toolbar">
@@ -59,13 +62,20 @@
       <form id="question-form">
         <label for="question">What would you like to know?</label>
         <textarea id="question" maxlength="500" required placeholder="Ask about a rule, ability, or game mechanic…"></textarea>
-        <div class="ask-row"><button id="ask" type="submit">Ask Nelkhael</button></div>
+        <label for="response-style">Response style</label>
+        <select id="response-style">
+          <option value="game-master" data-ask-name="The Game Master">The Game Master</option>
+          <option value="nelkhael" data-ask-name="Nelkhael">Nelkhael: The Angel of Learning</option>
+          <option value="imp" data-ask-name="Imp">Imp (unreliable)</option>
+        </select>
+        <p id="style-warning" role="status" hidden>Imp is an unreliable narrator and may get rules wrong. Listed references are search results, not verification of its answer.</p>
+        <div class="ask-row"><button id="ask" type="submit">Ask The Game Master</button></div>
       </form>
       <div id="notice" role="status"></div>
       <div id="answer" aria-live="polite"></div>
       <ul id="sources" aria-label="Sources"></ul>
     </section>
-    <p class="footnote">Nelkhael runs against a local Ollama instance and stores its index in a local SQLite database. Answers are paraphrases; consult cited files and web pages for full context. PDF scans need OCR before indexing; text, HTML, JSON, and PHP files are read as text.</p>
+    <p class="footnote">Nelkhael runs against a local Ollama instance and stores its index in a local SQLite database. Consult referenced files and web pages for full context. PDF scans need OCR before indexing; text, HTML, JSON, and PHP files are read as text.</p>
   </main>
   <script>
     const statusElement = document.querySelector("#status");
@@ -75,6 +85,16 @@
     const indexButton = document.querySelector("#index");
     const flushIndexButton = document.querySelector("#flush-index");
     const askButton = document.querySelector("#ask");
+    const responseStyle = document.querySelector("#response-style");
+    const styleWarning = document.querySelector("#style-warning");
+
+    function updateResponseStyle() {
+      askButton.textContent = `Ask ${responseStyle.selectedOptions[0].dataset.askName}`;
+      styleWarning.hidden = responseStyle.value !== "imp";
+    }
+
+    responseStyle.addEventListener("change", updateResponseStyle);
+    updateResponseStyle();
 
     async function refreshStatus() {
       try {
@@ -144,7 +164,10 @@
         const response = await fetch("/api/ask", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: document.querySelector("#question").value })
+          body: JSON.stringify({
+            question: document.querySelector("#question").value,
+            style: responseStyle.value
+          })
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error ?? "The question could not be answered.");

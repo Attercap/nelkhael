@@ -50,7 +50,19 @@ app.MapPost("/api/ask", async (AskRequest request, LibraryIndexer indexer, Cance
         return Results.BadRequest(new { error = "Enter a question of 1 to 500 characters." });
     }
 
-    var answer = await indexer.AnswerAsync(request.Question.Trim(), cancellationToken);
+    ResponseStyle? style = request.Style switch
+    {
+        null or "game-master" => ResponseStyle.GameMaster,
+        "nelkhael" => ResponseStyle.Nelkhael,
+        "imp" => ResponseStyle.Imp,
+        _ => null
+    };
+    if (style is null)
+    {
+        return Results.BadRequest(new { error = "Choose a valid response style." });
+    }
+
+    var answer = await indexer.AnswerAsync(request.Question.Trim(), cancellationToken, style.Value);
     return answer is null
         ? Results.Conflict(new { error = "No indexed library content is available. Index the library first." })
         : Results.Ok(answer);
@@ -58,4 +70,5 @@ app.MapPost("/api/ask", async (AskRequest request, LibraryIndexer indexer, Cance
 
 app.Run();
 
-public sealed record AskRequest(string Question);
+/// <summary>A question and optional response style for the rules reference.</summary>
+public sealed record AskRequest(string Question, string? Style = null);

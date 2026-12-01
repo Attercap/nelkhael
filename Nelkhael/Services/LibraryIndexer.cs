@@ -291,7 +291,10 @@ public sealed class LibraryIndexer(
         return removedPages;
     }
 
-    public async Task<AskResponse?> AnswerAsync(string question, CancellationToken cancellationToken)
+    public async Task<AskResponse?> AnswerAsync(
+        string question,
+        CancellationToken cancellationToken,
+        ResponseStyle style = ResponseStyle.GameMaster)
     {
         var chunks = await store.GetChunksAsync(cancellationToken);
         if (chunks.Count == 0)
@@ -313,11 +316,6 @@ public sealed class LibraryIndexer(
                 []);
         }
 
-        var context = string.Join(
-            "\n\n",
-            matches.Select(match =>
-                $"[{match.Chunk.SourceType} source: {match.Chunk.Source}, {GetLocationLabel(match.Chunk)} {match.Chunk.PageNumber}{(match.Chunk.SourceUrl is null ? "" : $", URL {match.Chunk.SourceUrl}")}]\n{match.Chunk.Content}"));
-        var answer = await ollama.AnswerAsync(context, question, cancellationToken);
         var sources = matches
             .Select(match => new SourceCitation(
                 match.Chunk.Source,
@@ -327,6 +325,15 @@ public sealed class LibraryIndexer(
             .Distinct()
             .ToArray();
 
+        var context = string.Join(
+            "\n\n",
+            matches.Select(match =>
+                $"[{match.Chunk.SourceType} source: {match.Chunk.Source}, {GetLocationLabel(match.Chunk)} {match.Chunk.PageNumber}{(match.Chunk.SourceUrl is null ? "" : $", URL {match.Chunk.SourceUrl}")}]\n{match.Chunk.Content}"));
+        var answer = await ollama.AnswerAsync(context, question, cancellationToken, style);
+        if (style == ResponseStyle.Imp)
+        {
+            answer = "Imp is an unreliable narrator: this answer may be incorrect. The listed references are search results, not verification of the answer.\n\n" + answer;
+        }
         return new AskResponse(answer, sources);
     }
 

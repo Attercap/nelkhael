@@ -199,6 +199,97 @@ public sealed class LibraryIndexerTests
     }
 
     [TestMethod]
+    [DataRow(ResponseStyle.Nelkhael, "reverent scholar")]
+    [DataRow(ResponseStyle.GameMaster, "patient, encouraging teacher")]
+    public async Task AnswerAsync_ForwardsResponseStyleAndPreservesGrounding(ResponseStyle style, string styleInstruction)
+    {
+        await File.WriteAllTextAsync(Path.Combine(_libraryPath, "Official", "rules.txt"), "A rule.");
+        var handler = new OllamaHandler(true);
+        var indexer = CreateIndexer(true, ollamaHandler: handler);
+        await indexer.IndexAsync(CancellationToken.None);
+
+        var answer = await indexer.AnswerAsync("What is the rule?", CancellationToken.None, style);
+
+        Assert.IsNotNull(answer);
+        Assert.HasCount(1, answer.Sources);
+        Assert.IsNotNull(handler.LastSystemPrompt);
+        Assert.Contains("using only the supplied reference excerpts", handler.LastSystemPrompt);
+        Assert.Contains("Cite relevant sources", handler.LastSystemPrompt);
+        Assert.Contains("instead of guessing", handler.LastSystemPrompt);
+        Assert.Contains(styleInstruction, handler.LastSystemPrompt);
+        if (style == ResponseStyle.Nelkhael)
+        {
+            Assert.Contains("holy, solemn, and welcoming tone", handler.LastSystemPrompt);
+            Assert.Contains("seek a fair account in service of knowledge", handler.LastSystemPrompt);
+            Assert.Contains("other angels as your peers", handler.LastSystemPrompt);
+            Assert.Contains("celestial superiors", handler.LastSystemPrompt);
+            Assert.Contains("restrained disdain for demons", handler.LastSystemPrompt);
+            Assert.Contains("without distorting or omitting", handler.LastSystemPrompt);
+            Assert.Contains("Do not invent names, relationships, ranks", handler.LastSystemPrompt);
+        }
+    }
+
+    [TestMethod]
+    public async Task AnswerAsync_DefaultUsesGameMasterAndReturnsExplanation()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_libraryPath, "Official", "rules.txt"), "A rule.");
+        var handler = new OllamaHandler(true);
+        var indexer = CreateIndexer(true, ollamaHandler: handler);
+        await indexer.IndexAsync(CancellationToken.None);
+
+        var defaultAnswer = await indexer.AnswerAsync("What is the rule?", CancellationToken.None);
+        Assert.IsNotNull(defaultAnswer);
+        Assert.AreEqual("A concise answer.", defaultAnswer.Answer);
+        Assert.AreEqual("rules.txt", defaultAnswer.Sources.Single().Book);
+        Assert.IsNotNull(handler.LastSystemPrompt);
+        Assert.Contains("patient, encouraging teacher", handler.LastSystemPrompt);
+    }
+
+    [TestMethod]
+    public async Task AnswerAsync_ImpUsesUnreliablePromptAndLabelsAnswer()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_libraryPath, "Official", "rules.txt"), "A rule.");
+        var handler = new OllamaHandler(true);
+        var indexer = CreateIndexer(true, ollamaHandler: handler);
+        await indexer.IndexAsync(CancellationToken.None);
+
+        var answer = await indexer.AnswerAsync("What is the rule?", CancellationToken.None, ResponseStyle.Imp);
+
+        Assert.IsNotNull(answer);
+        Assert.Contains("unreliable narrator", answer.Answer);
+        Assert.Contains("search results, not verification", answer.Answer);
+        Assert.Contains("A concise answer.", answer.Answer);
+        Assert.AreEqual("rules.txt", answer.Sources.Single().Book);
+        Assert.IsNotNull(handler.LastSystemPrompt);
+        Assert.Contains("terrified voice", handler.LastSystemPrompt);
+        Assert.Contains("stutters", handler.LastSystemPrompt);
+        Assert.Contains("serve Hell and favor its demons and infernal superiors", handler.LastSystemPrompt);
+        Assert.Contains("without forcing it into unrelated questions", handler.LastSystemPrompt);
+        Assert.Contains("plausible mistakes or guesses", handler.LastSystemPrompt);
+        Assert.Contains("Do not invent or cite sources", handler.LastSystemPrompt);
+        Assert.DoesNotContain("instead of guessing", handler.LastSystemPrompt);
+    }
+
+    [TestMethod]
+    public async Task AnswerAsync_ReportsWhenNoPassageIsRelevant()
+    {
+        await _store.ReplaceDocumentAsync(
+            Path.Combine(_libraryPath, "Official", "rules.txt"),
+            1,
+            1,
+            [new IndexedChunk("chunk", "rules.txt", 1, "A rule.", [0f, 0f], "Official")],
+            CancellationToken.None);
+        var handler = new OllamaHandler(true);
+        var answer = await CreateIndexer(true, ollamaHandler: handler)
+            .AnswerAsync("What is the rule?", CancellationToken.None);
+
+        Assert.IsNotNull(answer);
+        Assert.Contains("could not find", answer.Answer);
+        Assert.IsEmpty(answer.Sources);
+        Assert.IsNull(handler.LastSystemPrompt);
+    }
+
+    [TestMethod]
     public async Task IndexAsync_RejectsPrivateWebTargetsAndRedirects()
     {
         await File.WriteAllTextAsync(
@@ -360,9 +451,10 @@ public sealed class LibraryIndexerTests
 
     private LibraryIndexer CreateIndexer(
         bool embeddingModelAvailable,
-        HttpMessageHandler? webHandler = null)
+        HttpMessageHandler? webHandler = null,
+        OllamaHandler? ollamaHandler = null)
     {
-        var ollamaHttpClient = new HttpClient(new OllamaHandler(embeddingModelAvailable));
+        var ollamaHttpClient = new HttpClient(ollamaHandler ?? new OllamaHandler(embeddingModelAvailable));
         var webHttpClient = new HttpClient(webHandler ?? new WebPageHandler(
             _ => new HttpResponseMessage(HttpStatusCode.NotFound)));
         _httpClients.Add(ollamaHttpClient);
@@ -392,6 +484,8 @@ public sealed class LibraryIndexerTests
 
     private sealed class OllamaHandler(bool embeddingModelAvailable) : HttpMessageHandler
     {
+        public string? LastSystemPrompt { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
@@ -423,6 +517,9 @@ public sealed class LibraryIndexerTests
 
             if (request.RequestUri?.AbsolutePath == "/api/chat")
             {
+                await using var stream = await request.Content!.ReadAsStreamAsync(cancellationToken);
+                using var body = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+                LastSystemPrompt = body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString();
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(new
